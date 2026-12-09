@@ -38,28 +38,34 @@ export function buildOpenApiSpec(baseUrl) {
       version: SERVICE_VERSION,
       description:
         "Live SSRF-safe web app & vibe-code security scanner for exposed .env/.git, client JS API keys, Supabase service_role leaks, and CORS/CSP headers.",
+      "x-guidance":
+        "Use FREE GET /api/scan?url=... or POST /api/scan-text first. Use PAID GET /api/deep-audit?url=... ($0.01 Base USDC via x402) for multi-bundle JS secret scanning and remediation patches.",
+      contact: {
+        name: "GeWenbo (gewenbo.eth)",
+        url: "https://psyverse.fun/payment",
+      },
     },
     servers: [{ url: baseUrl }],
     paths: {
       "/api/health": {
-        get: { summary: "Service health", responses: { 200: { description: "OK" } } },
+        get: { operationId: "healthCheck", summary: "Service health", security: [], responses: { 200: { description: "OK" } } },
       },
       "/api/scan": {
         get: {
+          operationId: "scanWebapp",
           summary: "Free live web app leak & security header scan",
+          security: [],
           parameters: [{ name: "url", in: "query", required: true, schema: { type: "string" } }],
           responses: { 200: { description: "Scan report" } },
         },
       },
       "/api/deep-audit": {
         get: {
+          operationId: "deepAuditWebapp",
           summary: "Deep web app security audit ($0.01 Base USDC via x402)",
           "x-payment-info": {
-            protocols: ["x402"],
-            pricingMode: "fixed",
-            price: "0.01",
-            currency: "USDC",
-            network: "eip155:8453",
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.01", currency: "USD" },
           },
           parameters: [{ name: "url", in: "query", required: true, schema: { type: "string" } }],
           responses: {
@@ -70,7 +76,9 @@ export function buildOpenApiSpec(baseUrl) {
       },
       "/api/verify-tx": {
         post: {
+          operationId: "verifyKitOrder",
           summary: "Verify 5-chain USDC/USDT txHash ($29+) and issue ZIP download token",
+          security: [],
           responses: { 200: { description: "Kit token issued" } },
         },
       },
