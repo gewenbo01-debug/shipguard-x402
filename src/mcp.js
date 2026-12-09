@@ -4,6 +4,7 @@
 
 import { PRICING, SERVICE_ID, SERVICE_NAME, SERVICE_VERSION } from "./config.js";
 import { runDeepAudit, runQuickScan, scanTextForSecrets } from "./scanner.js";
+import { assertSafePublicUrl } from "./ssrf.js";
 import { buildPaymentRequiredBody, extractPaymentHeader, verifyAndSettleX402 } from "./x402.js";
 
 const TOOL_LIST = [
@@ -171,6 +172,7 @@ export async function handleMcpRequest({ body, headers = {}, baseUrl }) {
         description: "Deep web app security audit via x402 Base USDC",
         preVerifyFn: async () => {
           if (!args.url) throw new Error("Missing required argument: url");
+          await assertSafePublicUrl(args.url);
         },
       });
       if (!settled.ok) {

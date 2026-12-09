@@ -8,14 +8,16 @@ import { fileURLToPath } from "node:url";
 import { CHECK_PAGES, PRICING, SERVICE_ID, SERVICE_VERSION } from "./config.js";
 import {
   buildLlmsTxt,
+  buildMcpDiscovery,
   buildOpenApiSpec,
   buildRobotsTxt,
   buildSitemapXml,
   buildX402Discovery,
 } from "./discovery.js";
 import { handleMcpRequest } from "./mcp.js";
-import { renderCheckPage, renderHomePage } from "./pages.js";
+import { renderBadgeSvg, renderCheckPage, renderHomePage, renderReportPage } from "./pages.js";
 import { runDeepAudit, runQuickScan, scanTextForSecrets } from "./scanner.js";
+import { assertSafePublicUrl } from "./ssrf.js";
 import {
   buildZipBuffer,
   getKitManifest,
@@ -45,6 +47,7 @@ function send(res, status, contentType, body, extraHeaders = {}, isHead = false)
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS, HEAD",
     "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, Authorization",
+    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE",
     ...extraHeaders,
   });
   res.end(isHead ? "" : body);
@@ -113,6 +116,76 @@ export async function routeRequest(req, res) {
 
   if ((pathname === "/.well-known/x402.json" || pathname === "/.well-known/x402") && method === "GET") {
     return sendJson(res, 200, buildX402Discovery(baseUrl), {}, isHead);
+  }
+
+  if (pathname === "/.well-known/mcp.json" && method === "GET") {
+    return sendJson(res, 200, buildMcpDiscovery(baseUrl), {}, isHead);
+  }
+
+  if (pathname === "/badge.svg" && method === "GET") {
+    if (!query.url) {
+      return send(
+        res,
+        200,
+        "image/svg+xml; charset=utf-8",
+        renderBadgeSvg({ grade: "SCAN", score: null, targetHost: "shipguard" }),
+        { "Cache-Control": "public, max-age=300" },
+        isHead
+      );
+    }
+    try {
+      const report = await runQuickScan(query.url);
+      return send(
+        res,
+        200,
+        "image/svg+xml; charset=utf-8",
+        renderBadgeSvg({ grade: report.grade, score: report.score, targetHost: new URL(report.targetUrl).hostname }),
+        { "Cache-Control": "public, max-age=300" },
+        isHead
+      );
+    } catch {
+      return send(
+        res,
+        200,
+        "image/svg+xml; charset=utf-8",
+        renderBadgeSvg({ error: true }),
+        { "Cache-Control": "public, max-age=60" },
+        isHead
+      );
+    }
+  }
+
+  if (pathname === "/report" && method === "GET") {
+    if (!query.url) {
+      return send(
+        res,
+        200,
+        "text/html; charset=utf-8",
+        renderReportPage({ baseUrl, targetUrl: "", report: null, error: null }),
+        {},
+        isHead
+      );
+    }
+    try {
+      const report = await runQuickScan(query.url);
+      return send(
+        res,
+        200,
+        "text/html; charset=utf-8",
+        renderReportPage({ baseUrl, targetUrl: report.targetUrl, report, error: null }),
+        {},
+        isHead
+      );
+    } catch (err) {
+      return send(
+        res,
+        400,
+        "text/html; charset=utf-8",
+        renderReportPage({ baseUrl, targetUrl: query.url, report: null, error: err.message }),
+        {},
+        isHead
+      );
+    }
   }
 
   if (pathname === "/openapi.json" && method === "GET") {
@@ -186,6 +259,7 @@ export async function routeRequest(req, res) {
       description: "Deep web app security audit ($0.01 Base USDC via x402)",
       preVerifyFn: async () => {
         if (!query.url) throw new Error("Missing required query parameter: url");
+        await assertSafePublicUrl(query.url);
       },
     });
 
@@ -198,11 +272,12 @@ export async function routeRequest(req, res) {
 
     try {
       const report = await runDeepAudit(query.url);
+      const receiptHeader = encodeBase64Json(settled);
       return sendJson(
         res,
         200,
         { ...report, settlement: settled },
-        { "PAYMENT-RESPONSE": encodeBase64Json(settled) }
+        { "PAYMENT-RESPONSE": receiptHeader, "X-PAYMENT-RESPONSE": receiptHeader }
       );
     } catch (err) {
       return sendJson(res, 400, { error: err.message });

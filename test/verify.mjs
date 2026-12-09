@@ -108,6 +108,22 @@ async function runTests() {
     const paid402 = await fetch(`${base}/api/deep-audit`);
     assert.equal(paid402.status, 402);
     assert.ok(paid402.headers.get("payment-required"));
+    assert.ok((paid402.headers.get("access-control-expose-headers") || "").includes("PAYMENT-RESPONSE"));
+
+    const mcpDiscovery = await fetch(`${base}/.well-known/mcp.json`);
+    assert.equal(mcpDiscovery.status, 200);
+    const mcpDoc = await mcpDiscovery.json();
+    assert.equal(mcpDoc.transport, "streamable-http");
+
+    const badgeRes = await fetch(`${base}/badge.svg`);
+    assert.equal(badgeRes.status, 200);
+    const badgeSvg = await badgeRes.text();
+    assert.ok(badgeSvg.includes("<svg") && badgeSvg.includes("ShipGuard"));
+
+    const reportForm = await fetch(`${base}/report`);
+    assert.equal(reportForm.status, 200);
+    const reportHtml = await reportForm.text();
+    assert.ok(reportHtml.includes("Shareable ShipGuard Report"));
 
     const mcpRes = await fetch(`${base}/mcp`, {
       method: "POST",

@@ -86,6 +86,20 @@ export function buildOpenApiSpec(baseUrl) {
   };
 }
 
+export function buildMcpDiscovery(baseUrl) {
+  return {
+    mcpVersion: "2024-11-05",
+    name: SERVICE_NAME,
+    serverId: SERVICE_ID,
+    version: SERVICE_VERSION,
+    transport: "streamable-http",
+    endpoint: `${baseUrl}/mcp`,
+    openapi: `${baseUrl}/openapi.json`,
+    x402: `${baseUrl}/.well-known/x402.json`,
+    tools: ["scan_webapp", "scan_secrets_text", "deep_audit_webapp"],
+  };
+}
+
 export function buildLlmsTxt(baseUrl) {
   return [
     `# ${SERVICE_NAME}`,
@@ -94,8 +108,11 @@ export function buildLlmsTxt(baseUrl) {
     "",
     "## Free Endpoints",
     `- Web Scanner UI: ${baseUrl}/`,
+    `- Shareable Audit Report: ${baseUrl}/report?url=https://sovereign-ai.psyverse.fun`,
+    `- Embeddable Security Badge (SVG): ${baseUrl}/badge.svg?url=https://sovereign-ai.psyverse.fun`,
     `- Live Scan API: ${baseUrl}/api/scan?url=https://sovereign-ai.psyverse.fun`,
     `- Remote MCP (Streamable HTTP): ${baseUrl}/mcp`,
+    `- MCP Discovery: ${baseUrl}/.well-known/mcp.json`,
     `- OpenAPI Spec: ${baseUrl}/openapi.json`,
     "",
     "## Paid Endpoints (x402 Base USDC)",

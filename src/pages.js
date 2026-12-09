@@ -229,6 +229,10 @@ npx -y github:gewenbo01-debug/shipguard-x402 --scan https://sovereign-ai.psyvers
             "<div style='display:flex;gap:18px;align-items:center;flex-wrap:wrap'>" +
             "<div class='score-big'>" + data.grade + " (" + data.score + "/100)</div>" +
             "<div>Risk: <strong>" + data.riskLevel + "</strong> · Bundles checked: " + data.bundlesInspected + " · Findings: " + data.findingsCount + "</div>" +
+            "</div>" +
+            "<div style='margin-top:12px;padding:12px;border:1px solid #1b3127;border-radius:10px;background:#030705'>" +
+            "<div style='font-size:0.86rem;margin-bottom:6px'><strong>Share Report &amp; Embed README Badge:</strong> <a href='/report?url=" + encodeURIComponent(data.targetUrl) + "'>Open Shareable Report →</a></div>" +
+            "<pre class='mono' style='margin:0'>[![ShipGuard Security](https://shipguard.psyverse.fun/badge.svg?url=" + encodeURIComponent(data.targetUrl) + ")](https://shipguard.psyverse.fun/report?url=" + encodeURIComponent(data.targetUrl) + ")</pre>" +
             "</div>" + findingsHtml;
         } catch (err) {
           box.innerHTML = "<p style='color:#f87171'>" + err.message + "</p>";
@@ -301,6 +305,105 @@ export function renderCheckPage(guide) {
     description: guide.description,
     canonicalUrl: `${CANONICAL_URL}/checks/${guide.slug}`,
     extraHead: faqSchema,
+    bodyHtml,
+  });
+}
+
+export function renderBadgeSvg({ grade = "A", score = 100, targetHost = "", error = false } = {}) {
+  const left = "ShipGuard";
+  const right = error ? "Invalid URL" : score === null ? "Scan Free" : `${grade} · ${score}/100`;
+  const color = error
+    ? "#ef4444"
+    : score === null
+      ? "#10b981"
+      : score >= 90
+        ? "#10b981"
+        : score >= 75
+          ? "#f59e0b"
+          : "#ef4444";
+  const lw = 76;
+  const rw = Math.max(78, right.length * 7.8 + 18);
+  const total = lw + rw;
+  const label = targetHost ? `${left} (${targetHost}): ${right}` : `${left}: ${right}`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="22" role="img" aria-label="${esc(label)}">
+  <title>${esc(label)}</title>
+  <rect width="${lw}" height="22" rx="4" fill="#0f172a"/>
+  <rect x="${lw}" width="${rw}" height="22" rx="4" fill="${color}"/>
+  <rect x="${lw}" width="4" height="22" fill="${color}"/>
+  <g fill="#ffffff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11" font-weight="700">
+    <text x="${lw / 2}" y="15">${esc(left)}</text>
+    <text x="${lw + rw / 2}" y="15" fill="#052e16">${esc(right)}</text>
+  </g>
+</svg>`;
+}
+
+export function renderReportPage({ baseUrl = CANONICAL_URL, targetUrl = "", report = null, error = null } = {}) {
+  const safeBase = baseUrl || CANONICAL_URL;
+  if (!report) {
+    const bodyHtml = `
+      <div class="card">
+        <span class="pill">Shareable Audit Report</span>
+        <h1>${error ? "Scan Failed" : "Generate a Shareable ShipGuard Report &amp; README Badge"}</h1>
+        ${error ? `<p style="color:var(--bad)">${esc(error)}</p>` : "<p>Enter any public HTTPS app URL to generate a permanent report URL and live SVG shield badge.</p>"}
+        <form action="/report" method="get" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <input name="url" type="url" value="${esc(targetUrl || "https://sovereign-ai.psyverse.fun")}" placeholder="https://your-app.com" style="flex:1;min-width:240px" required />
+          <button type="submit">Generate Report</button>
+        </form>
+      </div>`;
+    return layoutHtml({
+      title: `Shareable Security Report | ${SERVICE_NAME}`,
+      description: "Generate a shareable ShipGuard web security report and embeddable SVG README badge.",
+      canonicalUrl: `${CANONICAL_URL}/report`,
+      bodyHtml,
+    });
+  }
+
+  const encoded = encodeURIComponent(report.targetUrl);
+  const reportUrl = `${CANONICAL_URL}/report?url=${encoded}`;
+  const badgeUrl = `${CANONICAL_URL}/badge.svg?url=${encoded}`;
+  const mdSnippet = `[![ShipGuard Security](${badgeUrl})](${reportUrl})`;
+  const findingsHtml = (report.findings || []).length
+    ? report.findings
+        .map(
+          (f) => `<div style="border:1px solid var(--bd);border-radius:10px;padding:12px;margin-top:10px">
+            <span class="sev-${esc(f.severity)}">[${esc(f.severity)}]</span> <strong>${esc(f.title)}</strong>
+            <div class="mono" style="color:var(--muted);margin-top:4px">Source: ${esc(f.source)} · Evidence: ${esc(f.evidence)}</div>
+            <div style="font-size:0.88rem;margin-top:4px">Fix: ${esc(f.remediation)}</div>
+          </div>`
+        )
+        .join("")
+    : `<p style="color:var(--accent2)">Zero exposed .env/.git files, leaked JS secrets, or high-risk header gaps detected.</p>`;
+
+  const bodyHtml = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div>
+          <span class="pill">Live Security Report</span>
+          <h1 style="margin-top:6px">Grade ${esc(report.grade)} (${esc(report.score)}/100) — ${esc(new URL(report.targetUrl).hostname)}</h1>
+        </div>
+        <img src="/badge.svg?url=${encoded}" alt="ShipGuard Security Badge" height="24" />
+      </div>
+      <p>Target: <a href="${esc(report.targetUrl)}" target="_blank" rel="noopener">${esc(report.targetUrl)}</a> · Risk Level: <strong>${esc(report.riskLevel)}</strong> · Findings: ${esc(report.findingsCount)}</p>
+      <div style="margin-top:12px">
+        <p style="margin-bottom:6px"><strong>Embed in GitHub README.md:</strong></p>
+        <pre class="mono">${esc(mdSnippet)}</pre>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <a class="btn" href="/#hardening-kit">Fix Gaps in 10 Min ($29 Kit)</a>
+        <a class="btn btn-ghost" href="${esc(HUB_URL)}" target="_blank" rel="noopener">Get $59 All-5-Kit Bundle</a>
+        <a class="btn btn-ghost" href="/">Scan Another URL</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Audit Findings (${esc(report.findingsCount)})</h2>
+      ${findingsHtml}
+    </div>`;
+
+  return layoutHtml({
+    title: `Grade ${report.grade} (${report.score}/100) Security Report: ${new URL(report.targetUrl).hostname} | ${SERVICE_NAME}`,
+    description: `Live ShipGuard security scan of ${report.targetUrl}: Grade ${report.grade} (${report.score}/100), risk ${report.riskLevel}, ${report.findingsCount} findings.`,
+    canonicalUrl: reportUrl,
     bodyHtml,
   });
 }
