@@ -1,0 +1,25 @@
+{
+  "name": "shipguard-x402",
+  "version": "1.0.0",
+  "description": "Live Web App & Vibe-Code Security Scanner: detect exposed .env/.git, client JS API keys, Supabase service_role leaks, CORS/CSP issues + $29 Hardening Kit & x402/MCP.",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "shipguard-x402": "bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.mjs"
+  },
+  "keywords": [
+    "security-scanner",
+    "nextjs-security",
+    "env-leak-detector",
+    "supabase-rls",
+    "x402",
+    "mcp",
+    "base-usdc",
+    "vibe-coding-security"
+  ],
+  "license": "MIT"
+}

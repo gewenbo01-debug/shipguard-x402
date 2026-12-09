@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gewenbo01-debug/shipguard-x402",
+  "title": "ShipGuard x402 — Web App, Env & Secret Leak Scanner",
+  "description": "Live SSRF-safe security scanner for Next.js, Vercel, and vibe-coded web apps: detects exposed .env/.git, client JS API keys, Supabase service_role JWTs, and missing CSP/HSTS/CORS headers.",
+  "version": "1.0.0",
+  "websiteUrl": "https://shipguard.psyverse.fun",
+  "repository": {
+    "url": "https://github.com/gewenbo01-debug/shipguard-x402",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/gewenbo01-debug/shipguard-x402/main/public/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://shipguard.psyverse.fun/mcp"
+    }
+  ]
+}

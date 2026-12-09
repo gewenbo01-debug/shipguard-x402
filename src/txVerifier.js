@@ -1,0 +1,241 @@
+/**
+ * 5-Chain EVM USDC/USDT Transfer Receipt Verifier + HMAC-SHA256 Kit Token + Pure-Node ZIP Builder.
+ */
+
+import crypto from "node:crypto";
+import { EVM_PAYMENT_CHAINS, LICENSE_SIGNING_SECRET, PAY_TO_ADDRESS, PRICING } from "./config.js";
+import { buildHardeningKitFiles } from "./kitFiles.js";
+
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+export function buildZipBuffer(files = buildHardeningKitFiles(), rootDir = "shipguard-hardening-kit/") {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBuf = Buffer.from(`${rootDir}${file.name}`, "utf8");
+    const dataBuf = Buffer.from(file.content, "utf8");
+    const crc = crc32(dataBuf);
+
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0x5421, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(dataBuf.length, 18);
+    local.writeUInt32LE(dataBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    nameBuf.copy(local, 30);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0x5421, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(dataBuf.length, 20);
+    central.writeUInt32LE(dataBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+
+    localParts.push(local, dataBuf);
+    centralParts.push(central);
+    offset += local.length + dataBuf.length;
+  }
+
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralBuf, eocd]);
+}
+
+export function getKitManifest() {
+  const files = buildHardeningKitFiles();
+  return {
+    sku: "SHIPGUARD-KIT-V1",
+    priceUsd: PRICING.hardeningKitUsd,
+    totalFiles: files.length,
+    totalBytes: files.reduce((acc, f) => acc + Buffer.byteLength(f.content, "utf8"), 0),
+    files: files.map((f) => ({
+      path: f.name,
+      bytes: Buffer.byteLength(f.content, "utf8"),
+      lines: f.content.split("\n").length,
+    })),
+  };
+}
+
+export function isValidTxHash(hash) {
+  return typeof hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(hash.trim());
+}
+
+export function issueKitToken({ payer, chain, tokenSymbol = "USDC", txHash, amountUsd }) {
+  const payload = {
+    sku: "SHIPGUARD-KIT-V1",
+    payer: String(payer || "").toLowerCase(),
+    chain,
+    tokenSymbol,
+    txHash: String(txHash || "").toLowerCase(),
+    amountUsd,
+    issuedAt: new Date().toISOString(),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = crypto.createHmac("sha256", LICENSE_SIGNING_SECRET).update(encoded).digest("base64url");
+  return `SHIPGUARD-KIT.${encoded}.${sig}`;
+}
+
+export function verifyKitToken(token) {
+  if (typeof token !== "string") return { valid: false, reason: "Missing token" };
+  const parts = token.trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "SHIPGUARD-KIT") {
+    return { valid: false, reason: "Invalid token prefix" };
+  }
+  const [, encoded, sig] = parts;
+  const expectedSig = crypto.createHmac("sha256", LICENSE_SIGNING_SECRET).update(encoded).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { valid: false, reason: "Signature mismatch" };
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    return { valid: true, payload };
+  } catch {
+    return { valid: false, reason: "Malformed payload" };
+  }
+}
+
+function topicToAddress(topic) {
+  if (!topic || typeof topic !== "string" || topic.length < 42) return "";
+  return `0x${topic.slice(-40).toLowerCase()}`;
+}
+
+export function matchStablecoinTransferFromReceipt(receipt, chainConfig, minUsd = PRICING.hardeningKitUsd) {
+  if (!receipt || receipt.status !== "0x1") return null;
+  const target = PAY_TO_ADDRESS.toLowerCase();
+  const tokenMap = {};
+  for (const [symbol, meta] of Object.entries(chainConfig.tokens || {})) {
+    tokenMap[meta.address.toLowerCase()] = { symbol, decimals: meta.decimals };
+  }
+
+  for (const log of receipt.logs || []) {
+    const tokenMeta = tokenMap[String(log.address || "").toLowerCase()];
+    if (!tokenMeta) continue;
+    const topics = log.topics || [];
+    if (topics.length < 3 || String(topics[0]).toLowerCase() !== TRANSFER_TOPIC) continue;
+    const to = topicToAddress(topics[2]);
+    if (to !== target) continue;
+    const rawAmount = BigInt(log.data || "0x0");
+    const minAtomic = BigInt(minUsd) * 10n ** BigInt(tokenMeta.decimals);
+    if (rawAmount >= minAtomic) {
+      return {
+        from: topicToAddress(topics[1]),
+        to,
+        tokenSymbol: tokenMeta.symbol,
+        amountAtomic: rawAmount.toString(),
+        amountUsd: Number(rawAmount) / 10 ** tokenMeta.decimals,
+      };
+    }
+  }
+  return null;
+}
+
+export async function verifyOnChainStablecoinOrder({ chain = "base", txHash, minUsd = PRICING.hardeningKitUsd, fetcher = fetch }) {
+  const chainKey = String(chain || "base").toLowerCase();
+  const chainConfig = EVM_PAYMENT_CHAINS[chainKey];
+  if (!chainConfig) {
+    return { ok: false, status: 400, error: `Unsupported chain: ${chain}. Use: ${Object.keys(EVM_PAYMENT_CHAINS).join(", ")}` };
+  }
+  if (!isValidTxHash(txHash)) {
+    return { ok: false, status: 400, error: "Invalid transaction hash format (expected 0x + 64 hex chars)." };
+  }
+
+  const rpcRes = await fetcher(chainConfig.rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getTransactionReceipt",
+      params: [txHash.trim()],
+    }),
+  });
+  const rpcJson = await rpcRes.json();
+  const receipt = rpcJson?.result;
+  if (!receipt) {
+    return { ok: false, status: 404, error: `Transaction ${txHash} not found or still pending on ${chainConfig.name}.` };
+  }
+  if (receipt.status !== "0x1") {
+    return { ok: false, status: 400, error: `Transaction ${txHash} reverted on ${chainConfig.name}.` };
+  }
+
+  const matched = matchStablecoinTransferFromReceipt(receipt, chainConfig, minUsd);
+  if (!matched) {
+    return {
+      ok: false,
+      status: 402,
+      error: `No >= $${minUsd} USDC/USDT transfer to ${PAY_TO_ADDRESS} found in ${txHash} on ${chainConfig.name}.`,
+    };
+  }
+
+  const token = issueKitToken({
+    payer: matched.from,
+    chain: chainKey,
+    tokenSymbol: matched.tokenSymbol,
+    txHash: txHash.trim(),
+    amountUsd: matched.amountUsd,
+  });
+
+  return {
+    ok: true,
+    status: 200,
+    chain: chainKey,
+    chainName: chainConfig.name,
+    txHash: txHash.trim(),
+    explorerUrl: `${chainConfig.explorer}${txHash.trim()}`,
+    ...matched,
+    kitToken: token,
+    downloadUrl: `/api/download-kit?token=${encodeURIComponent(token)}`,
+  };
+}
