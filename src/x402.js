@@ -120,22 +120,32 @@ export function extractPaymentHeader(headers, meta = null) {
   if (!raw || typeof raw !== "string") return null;
 
   const trimmed = raw.trim();
-  if (trimmed.startsWith("{")) {
-    return JSON.parse(trimmed);
+  const parsed = trimmed.startsWith("{")
+    ? JSON.parse(trimmed)
+    : JSON.parse(Buffer.from(trimmed, "base64").toString("utf8"));
+  if (parsed && typeof parsed === "object" && !parsed.x402Version && rawV1 && !rawV2) {
+    return { ...parsed, x402Version: 1 };
   }
-  const decoded = Buffer.from(trimmed, "base64").toString("utf8");
-  return JSON.parse(decoded);
+  return parsed;
 }
 
 function normalizePaymentPayload(paymentPayload, requirements) {
   if (!paymentPayload || typeof paymentPayload !== "object") return paymentPayload;
-  if (paymentPayload.x402Version === 2 && paymentPayload.accepted) {
+  const version = Number(paymentPayload.x402Version || (paymentPayload.network === "base" ? 1 : 2));
+  if (version === 1) {
+    return { ...paymentPayload, x402Version: 1 };
+  }
+  if (paymentPayload.x402Version === 2 && paymentPayload.accepted?.amount) {
     return paymentPayload;
   }
   return {
     ...paymentPayload,
     x402Version: 2,
-    accepted: paymentPayload.accepted || requirements,
+    accepted: {
+      ...requirements,
+      ...(paymentPayload.accepted || {}),
+      amount: String(paymentPayload.accepted?.amount || requirements.amount),
+    },
   };
 }
 
@@ -146,8 +156,24 @@ export async function verifyAndSettleX402({
   description,
   preVerifyFn = null,
 }) {
-  const requirements = buildPaymentRequirements({ amountAtomic, resourceUrl, description });
-  const normalizedPayload = normalizePaymentPayload(paymentPayload, requirements);
+  const v2Requirements = buildPaymentRequirements({ amountAtomic, resourceUrl, description });
+  const normalizedPayload = normalizePaymentPayload(paymentPayload, v2Requirements);
+  const version = Number(normalizedPayload?.x402Version || (normalizedPayload?.network === "base" ? 1 : 2));
+  const requirements =
+    version === 1
+      ? {
+          scheme: "exact",
+          network: "base",
+          maxAmountRequired: String(amountAtomic),
+          resource: resourceUrl,
+          description,
+          mimeType: "application/json",
+          payTo: PAY_TO_ADDRESS,
+          maxTimeoutSeconds: 120,
+          asset: BASE_USDC_ADDRESS,
+          extra: { name: "USD Coin", version: "2" },
+        }
+      : v2Requirements;
 
   let verifyJson;
   try {
@@ -155,7 +181,7 @@ export async function verifyAndSettleX402({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        x402Version: 2,
+        x402Version: version,
         paymentPayload: normalizedPayload,
         paymentRequirements: requirements,
       }),
@@ -199,7 +225,7 @@ export async function verifyAndSettleX402({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        x402Version: 2,
+        x402Version: version,
         paymentPayload: normalizedPayload,
         paymentRequirements: requirements,
       }),
