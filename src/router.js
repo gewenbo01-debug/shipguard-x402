@@ -234,7 +234,7 @@ export async function routeRequest(req, res) {
     }
   }
 
-  if (pathname === "/api/deep-audit" && method === "GET") {
+  if (pathname === "/api/deep-audit" && (method === "GET" || rawMethod === "POST")) {
     const resourceUrl = `${baseUrl}/api/deep-audit`;
     let paymentPayload = null;
     try {
@@ -252,14 +252,17 @@ export async function routeRequest(req, res) {
       return sendJson(res, 402, body402, { "PAYMENT-REQUIRED": encodeBase64Json(body402) }, isHead);
     }
 
+    const bodyParams = rawMethod === "POST" ? await readJsonBody(req).catch(() => ({})) : {};
+    const params = { ...query, ...bodyParams };
+
     const settled = await verifyAndSettleX402({
       paymentPayload,
       amountAtomic: PRICING.deepAuditAtomic,
       resourceUrl,
       description: "Deep web app security audit ($0.01 Base USDC via x402)",
       preVerifyFn: async () => {
-        if (!query.url) throw new Error("Missing required query parameter: url");
-        await assertSafePublicUrl(query.url);
+        if (!params.url) throw new Error("Missing required parameter: url");
+        await assertSafePublicUrl(params.url);
       },
     });
 
@@ -267,11 +270,11 @@ export async function routeRequest(req, res) {
       const headers402 = settled.paymentRequiredBody
         ? { "PAYMENT-REQUIRED": encodeBase64Json(settled.paymentRequiredBody) }
         : {};
-      return sendJson(res, settled.status, settled.paymentRequiredBody || settled, headers402);
+      return sendJson(res, settled.status, settled.paymentRequiredBody || settled, headers402, isHead);
     }
 
     try {
-      const report = await runDeepAudit(query.url);
+      const report = await runDeepAudit(params.url);
       const receiptHeader = encodeBase64Json(settled);
       return sendJson(
         res,
