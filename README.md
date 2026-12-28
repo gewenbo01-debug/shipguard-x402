@@ -1,5 +1,7 @@
 # ShipGuard x402
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-gewenbo01-debug-shipguard-x402-b0b2c0d6/badge.svg)](https://www.tensorblock.co/mcp/servers/github-gewenbo01-debug-shipguard-x402-b0b2c0d6)
+
 Live SSRF-safe web app & vibe-code security scanner: detect exposed `.env` / `.git`, client JS API keys, Supabase `service_role` JWTs, CORS origin reflection, and missing CSP/HSTS headers—plus a `$29` Production Hardening Kit ZIP, `$0.01` Base USDC x402 Deep Audit API, and Remote/stdio MCP server.
 
 ## Links
